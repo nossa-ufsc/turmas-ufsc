@@ -1,0 +1,19 @@
+{
+  "name": "turmas-ufsc",
+  "version": "1.0.0",
+  "description": "Catálogo de turmas da graduação da UFSC (Cadastro de Turmas público do CAGR) para o app Nossa UFSC.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "coletar": "bun src/index.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.1.0",
+    "typescript": "^5.5.0"
+  }
+}
