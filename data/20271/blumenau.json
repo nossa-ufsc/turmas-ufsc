@@ -1,4 +1,4 @@
-{"versao":1,"semester":20271,"campus":"blumenau","fonte":"https://cagr.sistemas.ufsc.br/modules/comunidade/cadastroTurmas/index.xhtml","coletadoEm":"2026-11-30T02:27:24.125Z","turmas":[
+{"versao":1,"semester":20271,"campus":"blumenau","fonte":"https://cagr.sistemas.ufsc.br/modules/comunidade/cadastroTurmas/index.xhtml","coletadoEm":"2026-11-30T09:37:03.822Z","turmas":[
 {"subjectCode":"BLU7210","classGroup":"10754","subjectName":"Projeto Fim de Curso - TCC","weeklyClassCount":4,"professors":["Sheila Santisi Travessa"],"schedule":[]},
 {"subjectCode":"BLU7215","classGroup":"10754","subjectName":"Projeto Fim de Curso - Estágio Curricular Obrigatório","weeklyClassCount":22,"professors":["Janaina Gonçalves Guimarães"],"schedule":[]},
 {"subjectCode":"CAC1403","classGroup":"07755","subjectName":"Eletrotécnica","weeklyClassCount":3,"professors":["Rubens Bernardes de Carvalho"],"schedule":[{"weekDay":5,"startTime":"07:30","endTime":"08:20","center":"BLN","room":"B.112"},{"weekDay":5,"startTime":"08:20","endTime":"09:10","center":"BLN","room":"B.112"},{"weekDay":5,"startTime":"09:10","endTime":"10:00","center":"BLN","room":"B.112"}]},
