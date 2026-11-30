@@ -18,16 +18,30 @@ export function convexSiteUrls(): string[] {
     .filter(Boolean);
 }
 
+const TENTATIVAS = 3;
+
+/** POST com retry em rede/5xx (upsert e finalize são idempotentes). 4xx falha na hora. */
 async function postar(base: string, chave: string, corpo: unknown) {
-  const res = await fetch(`${base}/ingest/course-catalog`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${chave}` },
-    body: JSON.stringify(corpo),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const texto = await res.text();
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${texto.slice(0, 300)}`);
-  return JSON.parse(texto) as Record<string, number>;
+  let ultimo: Error = new Error('sem tentativas');
+  for (let tentativa = 1; tentativa <= TENTATIVAS; tentativa++) {
+    try {
+      const res = await fetch(`${base}/ingest/course-catalog`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${chave}` },
+        body: JSON.stringify(corpo),
+        signal: AbortSignal.timeout(120_000),
+      });
+      const texto = await res.text();
+      if (res.ok) return JSON.parse(texto) as Record<string, number>;
+      ultimo = new Error(`HTTP ${res.status}: ${texto.slice(0, 300)}`);
+      if (res.status < 500 && res.status !== 429) throw Object.assign(ultimo, { definitivo: true });
+    } catch (e) {
+      if ((e as { definitivo?: boolean }).definitivo) throw e;
+      ultimo = e as Error;
+    }
+    if (tentativa < TENTATIVAS) await Bun.sleep(5_000 * tentativa);
+  }
+  throw ultimo;
 }
 
 export async function enviarParaConvex(catalogo: Catalogo): Promise<'enviado' | 'sem-config'> {

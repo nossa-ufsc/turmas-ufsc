@@ -42,8 +42,9 @@ class Sessao {
           body: corpo,
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
-        this.guardarCookies(res);
         if (res.ok) {
+          // Só cookie de resposta boa: um 5xx com JSESSIONID novo descasaria do ViewState.
+          this.guardarCookies(res);
           const html = await res.text();
           const vs = html.match(/id="javax\.faces\.ViewState"\s+value="([^"]+)"/);
           if (vs) this.viewState = vs[1];

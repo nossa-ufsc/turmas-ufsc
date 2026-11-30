@@ -91,7 +91,11 @@ for (const semestre of semestres) {
       );
       if (SKIP_DB) continue;
       const envio = await enviarParaConvex(catalogo);
-      if (envio === 'sem-config') console.log(`${rotulo} CONVEX_SITE_URL/INGEST_API_KEY ausentes; não enviado`);
+      if (envio === 'sem-config') {
+        // Rodar sem --skip-db e sem destino é erro de configuração (ex.: env do VPS ilegível).
+        console.error(`✖ ${rotulo} CONVEX_SITE_URL/INGEST_API_KEY ausentes; não enviado`);
+        falhas++;
+      }
     } catch (e) {
       console.error(`✖ ${rotulo} ${(e as Error).message}`);
       falhas++;

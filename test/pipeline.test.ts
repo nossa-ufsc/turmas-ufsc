@@ -22,6 +22,13 @@ describe('parseHorario', () => {
     expect(aulas[0].weekDay).toBe(6);
   });
 
+  test('bloco que cruza o almoço segue a grade (11:00 → 13:30)', () => {
+    expect(parseHorario('2.1100-2 / CTC-CTC107')!.map((a) => a.startTime)).toEqual([
+      '11:00',
+      '13:30',
+    ]);
+  });
+
   test('horário fora da grade segue de 50 em 50 min', () => {
     expect(parseHorario('3.0800-2 / AUX-ALOCAR')!.map((a) => [a.startTime, a.endTime])).toEqual([
       ['08:00', '08:50'],
@@ -131,6 +138,12 @@ describe('validação', () => {
     expect(validar(coleta(ts), ts, 50, null)[0]).toContain('mínimo');
     const anterior = { versao: 1, semester: 20262, campus: 'joinville', fonte: '', coletadoEm: '', turmas: Array.from({ length: 40 }, (_, i) => turma(i)) } as const;
     expect(validar(coleta(ts), ts, 10, { ...anterior, turmas: [...anterior.turmas] })[0]).toContain('30%');
+  });
+
+  test('recusa coleta com muitas linhas ilegíveis', () => {
+    const ts = Array.from({ length: 20 }, (_, i) => turma(i));
+    const ruim = { ...coleta(ts, 30), invalidas: Array.from({ length: 10 }, (_, i) => `X${i}`) };
+    expect(validar(ruim, ts, 10, null).join(' ')).toContain('ilegíveis');
   });
 
   test('recusa catálogo quase sem horários', () => {
