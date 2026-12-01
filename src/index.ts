@@ -80,6 +80,18 @@ for (const semestre of semestres) {
         turmas,
       };
       if (DRY) continue;
+      // Envia antes de gravar: snapshot no disco = catálogo que chegou ao Convex.
+      if (!SKIP_DB) {
+        const envio = await enviarParaConvex(catalogo, anterior?.turmas ?? null);
+        if (envio === 'sem-config') {
+          // Rodar sem --skip-db e sem destino é erro de configuração (ex.: env do VPS ilegível).
+          console.error(`✖ ${rotulo} CONVEX_SITE_URL/INGEST_API_KEY ausentes; não enviado`);
+          falhas++;
+          continue;
+        }
+      }
+      // Sem mudança, o arquivo fica como está (não vira commit só por causa do `coletadoEm`).
+      if (anterior && !m.novas && !m.alteradas && !m.removidas) continue;
       await mkdir(`data/${semestre}`, { recursive: true });
       // Uma turma por linha: o diff do git mostra exatamente o que mudou.
       await Bun.write(
@@ -89,13 +101,6 @@ for (const semestre of semestres) {
           turmas.map((t) => JSON.stringify(t)).join(',\n') +
           '\n]}\n'
       );
-      if (SKIP_DB) continue;
-      const envio = await enviarParaConvex(catalogo);
-      if (envio === 'sem-config') {
-        // Rodar sem --skip-db e sem destino é erro de configuração (ex.: env do VPS ilegível).
-        console.error(`✖ ${rotulo} CONVEX_SITE_URL/INGEST_API_KEY ausentes; não enviado`);
-        falhas++;
-      }
     } catch (e) {
       console.error(`✖ ${rotulo} ${(e as Error).message}`);
       falhas++;

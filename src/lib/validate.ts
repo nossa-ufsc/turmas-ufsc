@@ -49,16 +49,30 @@ export function semDuplicatas(turmas: Turma[]): { turmas: Turma[]; duplicadas: s
   return { turmas: unicas, duplicadas };
 }
 
-export function mudancas(atual: Turma[], anterior: Catalogo | null) {
-  const antes = new Map((anterior?.turmas ?? []).map((t) => [chaveTurma(t), JSON.stringify(t)]));
+/** Diferença entre a coleta e o snapshot anterior: turmas a enviar e chaves que saíram. */
+export function diferenca(atual: Turma[], anterior: Turma[]) {
+  const antes = new Map(anterior.map((t) => [chaveTurma(t), JSON.stringify(t)]));
   const agora = new Set(atual.map(chaveTurma));
-  let novas = 0;
-  let alteradas = 0;
+  const novas: Turma[] = [];
+  const alteradas: Turma[] = [];
   for (const t of atual) {
     const a = antes.get(chaveTurma(t));
-    if (a === undefined) novas++;
-    else if (a !== JSON.stringify(t)) alteradas++;
+    if (a === undefined) novas.push(t);
+    else if (a !== JSON.stringify(t)) alteradas.push(t);
   }
-  const removidas = [...antes.keys()].filter((k) => !agora.has(k)).length;
+  const removidas = [...antes.keys()].filter((k) => !agora.has(k));
   return { novas, alteradas, removidas };
+}
+
+export function mudancas(atual: Turma[], anterior: Catalogo | null) {
+  const d = diferenca(atual, anterior?.turmas ?? []);
+  return { novas: d.novas.length, alteradas: d.alteradas.length, removidas: d.removidas.length };
+}
+
+/**
+ * Impressão digital de um catálogo (turmas já ordenadas). O Convex guarda a do último envio
+ * de cada semestre × campus; igual à da coleta, não há nada a enviar.
+ */
+export function hashTurmas(turmas: Turma[]): string {
+  return new Bun.CryptoHasher('sha256').update(turmas.map((t) => JSON.stringify(t)).join('\n')).digest('hex');
 }

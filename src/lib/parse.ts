@@ -108,13 +108,20 @@ export function parsePagina(html: string): Pagina {
       if (aulas) schedule.push(...aulas);
       else horarioRuim = true;
     }
-    const professors = [...new Set(linhas($, tds.eq(13)))];
+    // O CAGR não mantém a ordem dos professores entre coletas; ordenar evita falsas mudanças.
+    const professors = [...new Set(linhas($, tds.eq(13)))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
 
     if (!/^[A-Z]{3}\d{4}$/.test(subjectCode) || !classGroup || !nome || horarioRuim) {
       invalidas.push(`${subjectCode}-${classGroup}: ${texto(12) || '(sem horário)'}`);
       return;
     }
-    schedule.sort((a, b) => a.weekDay - b.weekDay || a.startTime.localeCompare(b.startTime));
+    schedule.sort(
+      (a, b) =>
+        a.weekDay - b.weekDay ||
+        a.startTime.localeCompare(b.startTime) ||
+        a.center.localeCompare(b.center) ||
+        a.room.localeCompare(b.room)
+    );
     turmas.push({
       subjectCode,
       classGroup,

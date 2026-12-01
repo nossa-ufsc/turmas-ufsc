@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { parseHorario, parsePagina, parseSemestres } from '../src/lib/parse';
 import { diaDeColeta, proximoSemestre, semestreCorrente, semestresParaColetar } from '../src/lib/semestres';
-import { semDuplicatas, validar } from '../src/lib/validate';
+import { chaveTurma, diferenca, hashTurmas, semDuplicatas, validar } from '../src/lib/validate';
+import { planoDeEnvio } from '../src/lib/convex';
 import type { ResultadoColeta } from '../src/lib/cagr';
 import type { Turma } from '../src/lib/types';
 
@@ -55,7 +56,7 @@ describe('parsePagina', () => {
       classGroup: '08102A',
       subjectName: 'Atenção à Saúde IV',
       weeklyClassCount: 3,
-      professors: ['Cleonice Maria Michelon', 'Jussara Kasuko Palmeiro', 'Izabel Galhardo Demarchi'],
+      professors: ['Cleonice Maria Michelon', 'Izabel Galhardo Demarchi', 'Jussara Kasuko Palmeiro'],
     });
   });
 
@@ -155,5 +156,40 @@ describe('validação', () => {
     const { turmas, duplicadas } = semDuplicatas([turma(1), turma(1), turma(2)]);
     expect(turmas).toHaveLength(2);
     expect(duplicadas).toEqual(['INE5401-01208']);
+  });
+});
+
+describe('envio ao Convex', () => {
+  const turma = (subjectCode: string, classGroup: string, professors: string[] = []): Turma => ({
+    subjectCode,
+    classGroup,
+    subjectName: 'Disciplina',
+    weeklyClassCount: 4,
+    professors,
+    schedule: [],
+  });
+
+  test('diferenca separa novas, alteradas e removidas', () => {
+    const antes = [turma('INE5402', '01208A'), turma('INE5403', '01208A'), turma('INE5404', '01208A')];
+    const agora = [turma('INE5402', '01208A'), turma('INE5403', '01208A', ['Ana']), turma('INE5405', '01208A')];
+    const d = diferenca(agora, antes);
+    expect(d.novas.map(chaveTurma)).toEqual(['INE5405-01208A']);
+    expect(d.alteradas.map(chaveTurma)).toEqual(['INE5403-01208A']);
+    expect(d.removidas).toEqual(['INE5404-01208A']);
+  });
+
+  test('hash muda com qualquer campo e é estável para o mesmo catálogo', () => {
+    const a = [turma('INE5402', '01208A', ['Ana'])];
+    expect(hashTurmas(a)).toBe(hashTurmas([turma('INE5402', '01208A', ['Ana'])]));
+    expect(hashTurmas(a)).not.toBe(hashTurmas([turma('INE5402', '01208A', ['Bia'])]));
+  });
+
+  test('planoDeEnvio', () => {
+    expect(planoDeEnvio('x', 'x', 'w', 0)).toBe('pular');
+    expect(planoDeEnvio('w', 'x', 'w', 3)).toBe('diferenca');
+    expect(planoDeEnvio('w', 'x', 'w', 51)).toBe('completo');
+    expect(planoDeEnvio(null, 'x', 'w', 0)).toBe('completo');
+    expect(planoDeEnvio('z', 'x', 'w', 0)).toBe('completo');
+    expect(planoDeEnvio(null, 'x', null, 0)).toBe('completo');
   });
 });

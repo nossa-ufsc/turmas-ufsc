@@ -24,11 +24,21 @@ nome ou professor) e, depois, para completar as disciplinas que vêm do Moodle n
    - não encolher mais de 30% em relação ao snapshot anterior.
 
    Se falhar, aquele semestre × campus não é gravado nem enviado; os outros seguem e o processo sai com erro.
-5. **Snapshot** em `data/<semestre>/<campus>.json` (uma turma por linha, para o diff mostrar o que mudou).
-6. **Envio** ao Convex: `POST {CONVEX_SITE_URL}/ingest/course-catalog` (Bearer `INGEST_API_KEY`, que no
-   Convex é a `INGEST_CATALOG_KEY`). Lotes `upsert` de 400 turmas e um `finalize` com a lista completa de
-   chaves; o servidor só apaga as turmas que não estão na lista e recusa apagar mais da metade do catálogo.
-   Turma sem mudança não é regravada. `CONVEX_SITE_URL` aceita vários deployments separados por vírgula.
+5. **Envio** ao Convex: `POST {CONVEX_SITE_URL}/ingest/course-catalog` (Bearer `INGEST_API_KEY`, que no
+   Convex é a `INGEST_CATALOG_KEY`). `CONVEX_SITE_URL` aceita vários deployments separados por vírgula, e
+   cada um é tratado à parte. O Convex guarda o hash do último envio de cada semestre × campus (`status`):
+   - **igual ao da coleta:** nada é enviado (custa a leitura de 1 documento);
+   - **igual ao do snapshot anterior:** só a diferença: `begin` com `baseHash`, `upsert` das turmas novas e
+     alteradas e `commit` com as chaves que saíram (até 50);
+   - **qualquer outro caso** (deployment novo, envio interrompido, formato mudou no servidor, muitas
+     remoções): envio completo: `begin`, lotes `upsert` de 400 turmas e um `finalize` com a lista completa
+     de chaves; o servidor só apaga as turmas que não estão na lista e recusa apagar mais da metade.
+
+   O `begin` marca o hash como `pending:<syncId>` até o fim do envio: um envio que parou no meio vira
+   envio completo na próxima vez, e só o dono do `syncId` grava (dois envios simultâneos não se
+   misturam). Turma sem mudança não é regravada.
+6. **Snapshot** em `data/<semestre>/<campus>.json` (uma turma por linha, para o diff mostrar o que mudou),
+   gravado só depois do envio e só quando algo mudou.
 
 ## Uso
 
