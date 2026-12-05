@@ -2,11 +2,14 @@
 // Fluxo, igual ao do navegador: GET da página (cria a sessão e o ViewState) → POST "Buscar"
 // com semestre + campus → POST do paginador (`formBusca:dataScroller1 = N`) para cada página.
 
+import { lerTextoComLimite } from './http';
 import { parsePagina, parseSemestres } from './parse';
 import type { Turma } from './types';
 
 const BASE = 'https://cagr.sistemas.ufsc.br/modules/comunidade/cadastroTurmas/index.xhtml';
 export const FONTE_PUBLICA = BASE;
+export const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+export const MAX_PAGINAS = 300;
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 90_000;
@@ -31,6 +34,7 @@ class Sessao {
       try {
         const res = await fetch(BASE, {
           method: corpo ? 'POST' : 'GET',
+          redirect: 'error',
           headers: {
             'User-Agent': UA,
             'Accept-Language': 'pt-BR,pt;q=0.9',
@@ -45,11 +49,12 @@ class Sessao {
         if (res.ok) {
           // Só cookie de resposta boa: um 5xx com JSESSIONID novo descasaria do ViewState.
           this.guardarCookies(res);
-          const html = await res.text();
+          const html = await lerTextoComLimite(res, MAX_RESPONSE_BYTES);
           const vs = html.match(/id="javax\.faces\.ViewState"\s+value="([^"]+)"/);
           if (vs) this.viewState = vs[1];
           return html;
         }
+        await res.body?.cancel().catch(() => {});
         ultimoErro = new Error(`${corpo ? 'POST' : 'GET'} cadastroTurmas -> HTTP ${res.status}`);
       } catch (e) {
         ultimoErro = e;
@@ -95,6 +100,17 @@ export interface ResultadoColeta {
   paginas: number;
 }
 
+export function calcularPaginas(total: number): number {
+  if (!Number.isFinite(total) || total < 0) {
+    throw new Error(`total de turmas inválido: ${total}`);
+  }
+  const paginas = Math.ceil(total / 50);
+  if (paginas > MAX_PAGINAS) {
+    throw new Error(`número de páginas excessivo: ${paginas} (limite ${MAX_PAGINAS})`);
+  }
+  return paginas;
+}
+
 /** Todas as turmas de um semestre × campus (valor do select do CAGR). */
 export async function coletarTurmas(semestre: number, campusCagr: string): Promise<ResultadoColeta> {
   const sessao = new Sessao();
@@ -105,7 +121,7 @@ export async function coletarTurmas(semestre: number, campusCagr: string): Promi
     )
   );
   const total = primeira.total ?? 0;
-  const paginas = Math.ceil(total / 50);
+  const paginas = calcularPaginas(total);
   const turmas = [...primeira.turmas];
   const invalidas = [...primeira.invalidas];
   let canceladas = primeira.canceladas;

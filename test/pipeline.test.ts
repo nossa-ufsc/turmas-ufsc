@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { parseHorario, parsePagina, parseSemestres } from '../src/lib/parse';
+import { LIMITES, parseHorario, parsePagina, parseSemestres } from '../src/lib/parse';
 import { diaDeColeta, proximoSemestre, semestreCorrente, semestresParaColetar } from '../src/lib/semestres';
-import { chaveTurma, diferenca, hashTurmas, semDuplicatas, validar } from '../src/lib/validate';
-import { planoDeEnvio } from '../src/lib/convex';
-import type { ResultadoColeta } from '../src/lib/cagr';
+import { chaveTurma, diferenca, hashTurmas, semDuplicatas, validar, validarTurma } from '../src/lib/validate';
+import { convexSiteUrls, planoDeEnvio } from '../src/lib/convex';
+import { calcularPaginas, MAX_PAGINAS, type ResultadoColeta } from '../src/lib/cagr';
+import { lerTextoComLimite } from '../src/lib/http';
 import type { Turma } from '../src/lib/types';
 
 const fixture = (nome: string) => Bun.file(`${import.meta.dir}/fixtures/${nome}`).text();
@@ -191,5 +192,110 @@ describe('envio ao Convex', () => {
     expect(planoDeEnvio(null, 'x', 'w', 0)).toBe('completo');
     expect(planoDeEnvio('z', 'x', 'w', 0)).toBe('completo');
     expect(planoDeEnvio(null, 'x', null, 0)).toBe('completo');
+  });
+
+  test('convexSiteUrls aceita apenas HTTPS válido', () => {
+    const original = process.env.CONVEX_SITE_URL;
+    try {
+      process.env.CONVEX_SITE_URL = 'https://a.convex.site/, https://b.convex.site';
+      expect(convexSiteUrls()).toEqual(['https://a.convex.site', 'https://b.convex.site']);
+
+      process.env.CONVEX_SITE_URL = '';
+      expect(convexSiteUrls()).toEqual([]);
+
+      process.env.CONVEX_SITE_URL = 'http://insecure.convex.site';
+      expect(() => convexSiteUrls()).toThrow('HTTPS');
+
+      process.env.CONVEX_SITE_URL = 'not-a-url';
+      expect(() => convexSiteUrls()).toThrow('inválida');
+    } finally {
+      if (original === undefined) delete process.env.CONVEX_SITE_URL;
+      else process.env.CONVEX_SITE_URL = original;
+    }
+  });
+});
+
+describe('segurança e limites', () => {
+  test('lerTextoComLimite lê dentro do limite e recusa respostas maiores', async () => {
+    const streamOk = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const bytes = new TextEncoder().encode('olá mundo');
+        controller.enqueue(bytes.slice(0, 3));
+        controller.enqueue(bytes.slice(3));
+        controller.close();
+      },
+    });
+    expect(await lerTextoComLimite(new Response(streamOk), 32)).toBe('olá mundo');
+
+    const resHeaderTooBig = new Response('abc', { headers: { 'content-length': '100' } });
+    await expect(lerTextoComLimite(resHeaderTooBig, 10)).rejects.toThrow('limite');
+
+    const streamTooBig = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(6));
+        controller.enqueue(new Uint8Array(6));
+        controller.close();
+      },
+    });
+    await expect(lerTextoComLimite(new Response(streamTooBig), 10)).rejects.toThrow('limite');
+  });
+
+  test('calcularPaginas aplica teto de paginação', () => {
+    expect(calcularPaginas(0)).toBe(0);
+    expect(calcularPaginas(MAX_PAGINAS * 50)).toBe(MAX_PAGINAS);
+    expect(() => calcularPaginas(MAX_PAGINAS * 50 + 1)).toThrow('excessivo');
+    expect(() => calcularPaginas(-1)).toThrow('inválido');
+  });
+
+  test('parseHorario recusa hora, minuto, quantidade e local fora dos limites', () => {
+    expect(parseHorario('2.2400-1 / CTC-101')).toBeNull();
+    expect(parseHorario('2.1360-1 / CTC-101')).toBeNull();
+    expect(parseHorario('2.1330-0 / CTC-101')).toBeNull();
+    expect(parseHorario('2.1330-13 / CTC-101')).toBeNull();
+    expect(parseHorario(`2.1330-1 / ${'C'.repeat(LIMITES.center + 1)}-101`)).toBeNull();
+    expect(parseHorario(`2.1330-1 / CTC-${'R'.repeat(LIMITES.room + 1)}`)).toBeNull();
+  });
+
+  test('parsePagina marca como inválida linha com horasAula ou tamanhos fora dos limites', () => {
+    const linhaHtml = (cols: { turma?: string; nome?: string; ha?: string; prof?: string }) => `
+      <html><body>1 resultados foram encontrados
+        <table id="formBusca:dataTable"><tbody><tr>
+          <td>1</td><td></td><td></td>
+          <td>INE5402</td>
+          <td>${cols.turma ?? '01208A'}</td>
+          <td>${cols.nome ?? 'POO'}</td>
+          <td>${cols.ha ?? '72'}</td>
+          <td>0</td><td>0</td><td>0</td><td>0</td><td>0</td>
+          <td>2.1330-2 / CTC-101</td>
+          <td>${cols.prof ?? 'Prof A'}</td>
+        </tr></tbody></table>
+      </body></html>`;
+
+    expect(parsePagina(linhaHtml({ ha: '2001' })).invalidas).toHaveLength(1);
+    expect(parsePagina(linhaHtml({ ha: '-1' })).invalidas).toHaveLength(1);
+    expect(parsePagina(linhaHtml({ ha: 'abc' })).invalidas).toHaveLength(1);
+    expect(parsePagina(linhaHtml({ turma: 'A'.repeat(LIMITES.classGroup + 1) })).invalidas).toHaveLength(1);
+    expect(parsePagina(linhaHtml({ nome: 'N'.repeat(LIMITES.subjectName + 1) })).invalidas).toHaveLength(1);
+    expect(parsePagina(linhaHtml({ prof: 'P'.repeat(LIMITES.professorName + 1) })).invalidas).toHaveLength(1);
+  });
+
+  test('validarTurma e validar recusam campos fora dos limites', () => {
+    const base: Turma = {
+      subjectCode: 'INE5402',
+      classGroup: '01208A',
+      subjectName: 'POO',
+      weeklyClassCount: 2,
+      professors: ['Prof A'],
+      schedule: [{ weekDay: 1, startTime: '13:30', endTime: '14:20', center: 'CTC', room: '101' }],
+    };
+    expect(validarTurma(base)).toBeNull();
+    expect(validarTurma({ ...base, weeklyClassCount: 2001 })).not.toBeNull();
+    expect(validarTurma({ ...base, weeklyClassCount: Number.NaN })).not.toBeNull();
+    expect(validarTurma({ ...base, professors: Array.from({ length: LIMITES.professors + 1 }, (_, i) => `P${i}`) })).not.toBeNull();
+    expect(validarTurma({ ...base, schedule: Array.from({ length: LIMITES.schedule + 1 }, () => base.schedule[0]) })).not.toBeNull();
+
+    const invalida = { ...base, weeklyClassCount: -1 };
+    const coleta: ResultadoColeta = { total: 1, turmas: [invalida], canceladas: 0, invalidas: [], paginas: 1 };
+    expect(validar(coleta, [invalida], 1, null).join(' ')).toContain('fora dos limites');
   });
 });

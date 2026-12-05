@@ -2,10 +2,43 @@
 // a rota do Convex remove as turmas que não vieram, então um envio truncado seria destrutivo.
 
 import type { ResultadoColeta } from './cagr';
+import { LIMITES } from './parse';
 import type { Catalogo, Turma } from './types';
 
 export const chaveTurma = (t: Pick<Turma, 'subjectCode' | 'classGroup'>) =>
   `${t.subjectCode}-${t.classGroup}`;
+
+function horarioValido(horaTexto: string, maxHour: number): boolean {
+  const m = horaTexto.match(/^(\d{2}):(\d{2})$/);
+  if (!m) return false;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  return hour >= 0 && hour <= maxHour && minute >= 0 && minute <= 59;
+}
+
+export function validarTurma(t: Turma): string | null {
+  if (!/^[A-Z]{3}\d{4}$/.test(t.subjectCode)) return 'subjectCode inválido';
+  if (!t.classGroup || t.classGroup.length > LIMITES.classGroup) return 'classGroup inválido';
+  if (!t.subjectName || t.subjectName.length > LIMITES.subjectName) return 'subjectName inválido';
+  if (
+    !Number.isFinite(t.weeklyClassCount) ||
+    t.weeklyClassCount < LIMITES.weeklyClassCountMin ||
+    t.weeklyClassCount > LIMITES.weeklyClassCountMax
+  ) {
+    return 'weeklyClassCount fora do intervalo';
+  }
+  if (t.professors.length > LIMITES.professors) return 'muitos professores';
+  if (t.professors.some((p) => !p || p.length > LIMITES.professorName)) return 'professor inválido';
+  if (t.schedule.length > LIMITES.schedule) return 'muitos horários';
+  for (const aula of t.schedule) {
+    if (!Number.isInteger(aula.weekDay) || aula.weekDay < 0 || aula.weekDay > 6) return 'weekDay inválido';
+    if (!horarioValido(aula.startTime, 23)) return 'startTime inválido';
+    if (!horarioValido(aula.endTime, 24)) return 'endTime inválido';
+    if (aula.center.length > LIMITES.center) return 'center muito longo';
+    if (aula.room.length > LIMITES.room) return 'room muito longa';
+  }
+  return null;
+}
 
 export function validar(
   coleta: ResultadoColeta,
@@ -22,6 +55,14 @@ export function validar(
     erros.push(`${coleta.invalidas.length} linhas ilegíveis (formato mudou?): ${coleta.invalidas.slice(0, 5).join('; ')}`);
   }
   if (turmas.length < minimo) erros.push(`só ${turmas.length} turmas (mínimo ${minimo})`);
+  const foraDosLimites: string[] = [];
+  for (const t of turmas) {
+    const motivo = validarTurma(t);
+    if (motivo) foraDosLimites.push(`${chaveTurma(t)} (${motivo})`);
+  }
+  if (foraDosLimites.length) {
+    erros.push(`${foraDosLimites.length} turmas fora dos limites esperados: ${foraDosLimites.slice(0, 5).join('; ')}`);
+  }
   const comHorario = turmas.filter((t) => t.schedule.length).length;
   if (turmas.length && comHorario / turmas.length < 0.5) {
     erros.push(`só ${comHorario} de ${turmas.length} turmas têm horário`);

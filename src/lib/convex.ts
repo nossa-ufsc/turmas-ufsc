@@ -14,18 +14,32 @@
 // meio sempre leva a um envio completo na próxima vez, e só o dono do `syncId` grava (dois
 // envios simultâneos não se misturam). Se um lote falhar, nada é apagado.
 
+import { lerTextoComLimite } from './http';
 import { chaveTurma, diferenca, hashTurmas } from './validate';
 import type { Catalogo, Turma } from './types';
 
 const LOTE = 400;
 /** Acima disso, o envio é completo (o finalize tem a trava contra apagar o catálogo). */
 const MAX_REMOVIDAS_DIFERENCA = 50;
+export const MAX_RESPONSE_BYTES = 1 * 1024 * 1024;
 
 export function convexSiteUrls(): string[] {
   return (process.env.CONVEX_SITE_URL ?? '')
     .split(',')
-    .map((url) => url.trim().replace(/\/$/, ''))
-    .filter(Boolean);
+    .map((url) => url.trim())
+    .filter(Boolean)
+    .map((raw) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(raw);
+      } catch {
+        throw new Error(`CONVEX_SITE_URL inválida: ${raw}`);
+      }
+      if (parsed.protocol !== 'https:') {
+        throw new Error(`CONVEX_SITE_URL deve usar HTTPS: ${raw}`);
+      }
+      return raw.replace(/\/+$/, '');
+    });
 }
 
 const TENTATIVAS = 3;
@@ -37,11 +51,12 @@ async function postar(base: string, chave: string, corpo: unknown) {
     try {
       const res = await fetch(`${base}/ingest/course-catalog`, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${chave}` },
         body: JSON.stringify(corpo),
         signal: AbortSignal.timeout(120_000),
       });
-      const texto = await res.text();
+      const texto = await lerTextoComLimite(res, MAX_RESPONSE_BYTES);
       if (res.ok) return JSON.parse(texto) as Record<string, number>;
       ultimo = new Error(`HTTP ${res.status}: ${texto.slice(0, 300)}`);
       if (res.status < 500 && res.status !== 429) throw Object.assign(ultimo, { definitivo: true });

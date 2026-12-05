@@ -5,6 +5,22 @@
 import * as cheerio from 'cheerio';
 import type { Aula, Turma } from './types';
 
+export const LIMITES = {
+  classGroup: 32,
+  subjectName: 300,
+  center: 32,
+  room: 64,
+  professorName: 150,
+  professors: 100,
+  schedule: 100,
+  quantidadeMin: 1,
+  quantidadeMax: 12,
+  horasAulaMin: 0,
+  horasAulaMax: 2000,
+  weeklyClassCountMin: 0,
+  weeklyClassCountMax: 2000,
+} as const;
+
 // Início das aulas de 50 min da UFSC → término (igual ao TIME_MAPPING do app).
 const SLOTS = [
   '07:30',
@@ -37,12 +53,27 @@ export function parseHorario(texto: string): Aula[] | null {
   const m = texto.trim().match(/^([2-7])\.(\d{2})(\d{2})-(\d{1,2})\s*(?:\/\s*(.*))?$/);
   if (!m) return null;
   const weekDay = Number(m[1]) - 1;
-  const inicio = `${m[2]}:${m[3]}`;
+  const hour = Number(m[2]);
+  const minute = Number(m[3]);
   const quantidade = Number(m[4]);
+  if (
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    quantidade < LIMITES.quantidadeMin ||
+    quantidade > LIMITES.quantidadeMax
+  ) {
+    return null;
+  }
+  const inicio = `${m[2]}:${m[3]}`;
   const local = (m[5] ?? '').trim();
   const traco = local.indexOf('-');
   const center = traco > 0 ? local.slice(0, traco).trim() : '';
   const room = traco > 0 ? local.slice(traco + 1).trim() : local;
+  if (center.length > LIMITES.center || room.length > LIMITES.room) {
+    return null;
+  }
 
   const primeiro = SLOTS.indexOf(inicio);
   const aulas: Aula[] = [];
@@ -99,7 +130,12 @@ export function parsePagina(html: string): Pagina {
       canceladas++;
       return;
     }
-    const horasAula = Number(texto(6)) || 0;
+    const horasAulaTexto = texto(6);
+    const horasAula = horasAulaTexto === '' ? 0 : Number(horasAulaTexto);
+    const horasAulaValida =
+      Number.isFinite(horasAula) &&
+      horasAula >= LIMITES.horasAulaMin &&
+      horasAula <= LIMITES.horasAulaMax;
 
     const schedule: Aula[] = [];
     let horarioRuim = false;
@@ -110,8 +146,23 @@ export function parsePagina(html: string): Pagina {
     }
     // O CAGR não mantém a ordem dos professores entre coletas; ordenar evita falsas mudanças.
     const professors = [...new Set(linhas($, tds.eq(13)))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
+    const weeklyClassCount = schedule.length || Math.round(horasAula / 18);
+    const camposValidos =
+      /^[A-Z]{3}\d{4}$/.test(subjectCode) &&
+      classGroup.length > 0 &&
+      classGroup.length <= LIMITES.classGroup &&
+      nome.length > 0 &&
+      nome.length <= LIMITES.subjectName &&
+      horasAulaValida &&
+      Number.isFinite(weeklyClassCount) &&
+      weeklyClassCount >= LIMITES.weeklyClassCountMin &&
+      weeklyClassCount <= LIMITES.weeklyClassCountMax &&
+      !horarioRuim &&
+      schedule.length <= LIMITES.schedule &&
+      professors.length <= LIMITES.professors &&
+      professors.every((p) => p.length > 0 && p.length <= LIMITES.professorName);
 
-    if (!/^[A-Z]{3}\d{4}$/.test(subjectCode) || !classGroup || !nome || horarioRuim) {
+    if (!camposValidos) {
       invalidas.push(`${subjectCode}-${classGroup}: ${texto(12) || '(sem horário)'}`);
       return;
     }
@@ -126,7 +177,7 @@ export function parsePagina(html: string): Pagina {
       subjectCode,
       classGroup,
       subjectName: nome,
-      weeklyClassCount: schedule.length || Math.round(horasAula / 18),
+      weeklyClassCount,
       professors,
       schedule,
     });
